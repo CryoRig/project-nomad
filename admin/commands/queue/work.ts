@@ -14,6 +14,9 @@ import { AppAutoUpdateJob } from '#jobs/app_auto_update_job'
 import { ContentAutoUpdateJob } from '#jobs/content_auto_update_job'
 import { DownloadDrugDataJob } from '#jobs/download_drug_data_job'
 import { IngestDrugDataJob } from '#jobs/ingest_drug_data_job'
+import { ReplicationPreflightJob } from '#jobs/replication_preflight_job'
+import { ReplicationImportJob } from '#jobs/replication_import_job'
+import { ReplicationKitFetchJob } from '#jobs/replication_kit_fetch_job'
 import { stallOptionsForQueue, type StallOptions } from '../../app/utils/queue_stall_options.js'
 
 export default class QueueWork extends BaseCommand {
@@ -201,6 +204,9 @@ export default class QueueWork extends BaseCommand {
     handlers.set(ContentAutoUpdateJob.key, new ContentAutoUpdateJob())
     handlers.set(DownloadDrugDataJob.key, new DownloadDrugDataJob())
     handlers.set(IngestDrugDataJob.key, new IngestDrugDataJob())
+    handlers.set(ReplicationPreflightJob.key, new ReplicationPreflightJob())
+    handlers.set(ReplicationImportJob.key, new ReplicationImportJob())
+    handlers.set(ReplicationKitFetchJob.key, new ReplicationKitFetchJob())
 
     queues.set(RunDownloadJob.key, RunDownloadJob.queue)
     queues.set(RunExtractPmtilesJob.key, RunExtractPmtilesJob.queue)
@@ -214,6 +220,9 @@ export default class QueueWork extends BaseCommand {
     queues.set(ContentAutoUpdateJob.key, ContentAutoUpdateJob.queue)
     queues.set(DownloadDrugDataJob.key, DownloadDrugDataJob.queue)
     queues.set(IngestDrugDataJob.key, IngestDrugDataJob.queue)
+    queues.set(ReplicationPreflightJob.key, ReplicationPreflightJob.queue)
+    queues.set(ReplicationImportJob.key, ReplicationImportJob.queue)
+    queues.set(ReplicationKitFetchJob.key, ReplicationKitFetchJob.queue)
 
     return [handlers, queues]
   }
@@ -252,6 +261,9 @@ export default class QueueWork extends BaseCommand {
       // Drug ingest: one heavy stream at a time — unzipping + parsing ~150 MB
       // of JSON into batched DB inserts; serial keeps memory bounded.
       [IngestDrugDataJob.queue]: 1,
+      // Replication: preflight (docker save), kit copy and the replica import are each
+      // long and disk-heavy; they never need to run alongside one another.
+      [ReplicationPreflightJob.queue]: 1,
       default: 3,
     }
 

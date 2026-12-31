@@ -159,6 +159,10 @@ export default class SettingsController {
     })
   }
 
+  async replicate({ inertia }: HttpContext) {
+    return inertia.render('settings/replicate')
+  }
+
   async advanced({ inertia }: HttpContext) {
     // When the env var is set it always takes precedence over the stored value,
     // so surface that to the UI to disable the field and explain the override.

@@ -19,6 +19,7 @@ import NomadMdController from '#controllers/nomad_md_controller'
 import OllamaController from '#controllers/ollama_controller'
 import OpenApiController from '#controllers/openapi_controller'
 import RagController from '#controllers/rag_controller'
+import ReplicationController from '#controllers/replication_controller'
 import SettingsController from '#controllers/settings_controller'
 import SupplyDepotController from '#controllers/supply_depot_controller'
 import SystemController from '#controllers/system_controller'
@@ -153,8 +154,79 @@ router
     router.get('/benchmark', [SettingsController, 'benchmark'])
     router.get('/support', [SettingsController, 'support'])
     router.get('/advanced', [SettingsController, 'advanced'])
+    router.get('/replicate', [SettingsController, 'replicate'])
   })
   .prefix('/settings')
+
+// Replicate: read-only page shown to a viewer plugged into the provisioning cable.
+router.on('/replicate/status').renderInertia('replicate/status')
+
+router
+  .group(() => {
+    documented(router.get('/status', [ReplicationController, 'status']), {
+      summary: 'Get replication status, settings and kit info',
+      tags: ['replication'],
+    })
+    documented(router.get('/public-status', [ReplicationController, 'publicStatus']), {
+      summary: 'Get read-only replication progress (no credentials)',
+      tags: ['replication'],
+    })
+    documented(router.put('/settings', [ReplicationController, 'updateSettings']), {
+      summary: 'Update replication settings',
+      tags: ['replication'],
+    })
+    documented(router.post('/start', [ReplicationController, 'start']), {
+      summary: 'Start provisioning new NOMADs (mode: spare | armed)',
+      tags: ['replication'],
+    })
+    documented(router.post('/stop', [ReplicationController, 'stop']), {
+      summary: 'Stop provisioning',
+      tags: ['replication'],
+    })
+    documented(router.post('/kit/build', [ReplicationController, 'buildKit']), {
+      summary: 'Download the replication kit (Ubuntu ISO, Docker packages) while online',
+      tags: ['replication'],
+    })
+    documented(router.post('/kit/fetch', [ReplicationController, 'fetchKit']), {
+      summary: 'Copy the replication kit from another NOMAD',
+      tags: ['replication'],
+    })
+    documented(router.get('/kit/manifest', [ReplicationController, 'kitManifest']), {
+      summary: 'Replication kit file list, for other NOMADs',
+      tags: ['replication'],
+    })
+    router.get('/kit/files/*', [ReplicationController, 'kitFile'])
+    documented(router.get('/sessions', [ReplicationController, 'sessions']), {
+      summary: 'List recent replication sessions',
+      tags: ['replication'],
+    })
+    documented(router.delete('/targets/:id', [ReplicationController, 'deleteTarget']), {
+      summary: 'Remove a target from the replication history',
+      tags: ['replication'],
+    })
+
+    // Used by PXE-booted targets only; valid while a session is active.
+    router
+      .group(() => {
+        router.get('/ping', [ReplicationController, 'peerPing'])
+        router
+          .get('/autoinstall/:mac/:file', [ReplicationController, 'peerAutoinstall'])
+          .where('file', /^(user-data|meta-data|vendor-data)$/)
+        router.get('/scripts/:name', [ReplicationController, 'peerScript'])
+        router.get('/compose.yml', [ReplicationController, 'peerCompose'])
+        router.get('/images', [ReplicationController, 'peerImages'])
+        router.get('/images/:file', [ReplicationController, 'peerImage'])
+        router.get('/manifest', [ReplicationController, 'peerManifest'])
+        router.get('/files/*', [ReplicationController, 'peerContentFile'])
+        router.get('/kit/*', [ReplicationController, 'peerKitFile'])
+        router.post('/targets/:mac/register', [ReplicationController, 'peerRegister'])
+        router.get('/targets/:mac/env', [ReplicationController, 'peerEnv'])
+        router.post('/targets/:mac/status', [ReplicationController, 'peerStatus'])
+        router.post('/targets/:mac/slot', [ReplicationController, 'peerSlot'])
+      })
+      .prefix('/peer/:token')
+  })
+  .prefix('/api/replication')
 
 router
   .group(() => {

@@ -26,6 +26,13 @@ import type {
 import type { ChatSource } from '../../types/chat'
 import { chatStreamErrorMessage } from './chat_stream.js'
 import type { SearchableBook } from '../../app/utils/kiwix_search.js'
+import type {
+  ReplicationMode,
+  ReplicationPublicStatus,
+  ReplicationSessionInfo,
+  ReplicationSettings,
+  ReplicationStatusResponse,
+} from '../../types/replication'
 
 function serverMessage(error: unknown, fallback: string): string {
   if (error instanceof AxiosError) {
@@ -1541,6 +1548,55 @@ class API {
       }>('/system/services/custom', payload)
       return response.data
     })()
+  }
+
+  // Replicate (set up new NOMADs over a cable). These throw with the server's
+  // message so the page can show why an action was refused.
+  async getReplicationStatus() {
+    const response = await this.client.get<ReplicationStatusResponse>('/replication/status')
+    return response.data
+  }
+
+  async getReplicationPublicStatus() {
+    const response = await this.client.get<ReplicationPublicStatus>('/replication/public-status')
+    return response.data
+  }
+
+  async getReplicationSessions() {
+    const response = await this.client.get<ReplicationSessionInfo[]>('/replication/sessions')
+    return response.data
+  }
+
+  async updateReplicationSettings(patch: Partial<ReplicationSettings>) {
+    return this.replicationCall(() => this.client.put('/replication/settings', patch), 'Could not save the settings.')
+  }
+
+  async startReplication(mode: ReplicationMode) {
+    return this.replicationCall(() => this.client.post('/replication/start', { mode }), 'Could not start replication.')
+  }
+
+  async stopReplication() {
+    return this.replicationCall(() => this.client.post('/replication/stop'), 'Could not stop replication.')
+  }
+
+  async buildReplicationKit() {
+    return this.replicationCall(() => this.client.post('/replication/kit/build'), 'Could not start the kit download.')
+  }
+
+  async fetchReplicationKit(url: string) {
+    return this.replicationCall(() => this.client.post('/replication/kit/fetch', { url }), 'Could not copy the kit.')
+  }
+
+  async deleteReplicationTarget(id: number) {
+    return this.replicationCall(() => this.client.delete(`/replication/targets/${id}`), 'Could not remove the entry.')
+  }
+
+  private async replicationCall<T>(fn: () => Promise<{ data: T }>, fallback: string): Promise<T> {
+    try {
+      return (await fn()).data
+    } catch (error) {
+      throw new Error(serverMessage(error, fallback))
+    }
   }
 }
 

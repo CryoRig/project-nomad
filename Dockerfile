@@ -115,6 +115,11 @@ COPY install/calibre-empty-library/metadata.db /app/assets/calibre/metadata.db
 # (see KiwixMigrationProvider and constants/kiwix.ts)
 COPY install/kiwix-theme /app/assets/kiwix-theme
 
+# Installer, compose template and target scripts served to boxes provisioned from
+# this one over a cable (Replicate; see ReplicationService and admin/docs/replicate.md)
+COPY install/install_nomad.sh install/start_nomad.sh install/stop_nomad.sh install/update_nomad.sh install/management_compose.yaml /app/assets/install/
+COPY install/replication /app/assets/install/replication
+
 # Copy entrypoint script and ensure it's executable
 COPY install/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh

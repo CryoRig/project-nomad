@@ -38,6 +38,11 @@ script_option_debug='true'
 accepted_terms='false'
 local_ip_address=''
 preflight_compose_file=''
+# Set by --replica-of: install from another NOMAD over the local network instead of
+# the internet (see admin/docs/replication.md). Value is the source's peer API base URL.
+replica_base=''
+replica_mac=''
+replica_hostname=''
 
 ###################################################################################################################################################################################################
 #                                                                                                                                                                                                 #
@@ -126,9 +131,15 @@ ensure_dependencies_installed() {
     missing_deps+=("curl")
   fi
 
-  # Check for gpg (required for NVIDIA container toolkit keyring)
-  if ! command -v gpg &> /dev/null; then
+  # Check for gpg (required for NVIDIA container toolkit keyring). A replica install
+  # has no internet and skips the toolkit, so it does not need gpg.
+  if [[ -z "$replica_base" ]] && ! command -v gpg &> /dev/null; then
     missing_deps+=("gpg")
+  fi
+
+  if [[ ${#missing_deps[@]} -gt 0 && -n "$replica_base" ]]; then
+    echo -e "${RED}#${RESET} Missing ${missing_deps[*]}, which cannot be installed without internet access."
+    exit 1
   fi
 
   # Check for whiptail (used for dialogs, though not currently active)
@@ -174,6 +185,12 @@ generateRandomPass() {
 }
 
 ensure_docker_installed() {
+  if ! command -v docker &> /dev/null && [[ -n "$replica_base" ]]; then
+    # nomad-firstboot.sh installs Docker from the source's replication kit first.
+    echo -e "${RED}#${RESET} Docker is not installed and cannot be downloaded without internet access."
+    exit 1
+  fi
+
   if ! command -v docker &> /dev/null; then
     echo -e "${YELLOW}#${RESET} Docker not found. Installing Docker...\\n"
     
@@ -247,6 +264,11 @@ check_docker_compose() {
 setup_nvidia_container_toolkit() {
   # This function attempts to set up NVIDIA GPU support but is non-blocking
   # Any failures will result in warnings but will NOT stop the installation process
+
+  if [[ -n "$replica_base" ]]; then
+    echo -e "${YELLOW}#${RESET} Skipping the NVIDIA container toolkit: it needs internet access. Re-run this installer later while online to add GPU support.\\n"
+    return 0
+  fi
   
   echo -e "${YELLOW}#${RESET} Checking for NVIDIA GPU...\\n"
   
@@ -785,6 +807,75 @@ verify_gpu_setup() {
   fi
 }
 
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --replica-of)
+        replica_base="${2:-}"
+        shift 2
+        ;;
+      --replica-mac)
+        replica_mac="${2:-}"
+        shift 2
+        ;;
+      --replica-hostname)
+        replica_hostname="${2:-}"
+        shift 2
+        ;;
+      *)
+        echo -e "${RED}#${RESET} Unknown option: $1"
+        exit 1
+        ;;
+    esac
+  done
+
+  if [[ -n "$replica_base" ]]; then
+    if [[ ! "$replica_base" =~ ^http://[A-Za-z0-9.:-]+/api/replication/peer/[A-Za-z0-9_-]+$ ]]; then
+      echo -e "${RED}#${RESET} --replica-of must be the peer URL of a NOMAD replication source."
+      exit 1
+    fi
+    MANAGEMENT_COMPOSE_FILE_URL="${replica_base}/compose.yml"
+    START_SCRIPT_URL="${replica_base}/scripts/start_nomad.sh"
+    STOP_SCRIPT_URL="${replica_base}/scripts/stop_nomad.sh"
+    UPDATE_SCRIPT_URL="${replica_base}/scripts/update_nomad.sh"
+  fi
+}
+
+# Loads every Docker image the source box runs, so `docker compose up` and the
+# app installs that follow never have to pull from the internet.
+load_replica_images() {
+  local images_list image_file
+  echo -e "${YELLOW}#${RESET} Loading Docker images from the source NOMAD...\\n"
+  if ! images_list=$(curl -fsS --retry 5 --retry-delay 3 "${replica_base}/images"); then
+    echo -e "${RED}#${RESET} Failed to get the image list from the source NOMAD."
+    exit 1
+  fi
+  while IFS= read -r image_file; do
+    [[ -z "$image_file" ]] && continue
+    if [[ ! "$image_file" =~ ^[A-Za-z0-9._-]+\.tar$ ]]; then
+      echo -e "${RED}#${RESET} Unexpected image file name from the source: ${image_file}"
+      exit 1
+    fi
+    echo -e "${YELLOW}#${RESET} Loading ${image_file}...\\n"
+    if ! curl -fsS --retry 5 --retry-delay 3 "${replica_base}/images/${image_file}" | sudo docker load; then
+      echo -e "${RED}#${RESET} Failed to load ${image_file} from the source NOMAD."
+      exit 1
+    fi
+  done <<< "$images_list"
+  echo -e "${GREEN}#${RESET} Docker images loaded.\\n"
+}
+
+# Tells the admin, once it starts, to copy content from the source (ReplicationImportJob).
+write_replica_import_marker() {
+  local source_url="${replica_base%%/api/replication/peer/*}"
+  local token="${replica_base##*/}"
+  sudo mkdir -p "${NOMAD_DIR}/storage"
+  printf '{"source":"%s","token":"%s","mac":"%s","hostname":"%s"}\n' \
+    "$source_url" "$token" "$replica_mac" "$replica_hostname" \
+    | sudo tee "${NOMAD_DIR}/storage/.replication-import.json" > /dev/null
+  sudo rm -f "${NOMAD_DIR}/storage/.replication-import-result.json"
+}
+
 success_message() {
   echo -e "${GREEN}#${RESET} Project NOMAD installation completed successfully!\\n"
   echo -e "${GREEN}#${RESET} Installation files are located at /opt/project-nomad\\n\n"
@@ -800,6 +891,8 @@ success_message() {
 ###################################################################################################################################################################################################
 
 main() {
+  parse_args "$@"
+
   # Pre-flight checks
   check_is_debian_based
   check_is_x86_64
@@ -810,8 +903,14 @@ main() {
 
   # Main install
   banner
-  get_install_confirmation
-  accept_terms
+  if [[ -z "$replica_base" ]]; then
+    get_install_confirmation
+    accept_terms
+  else
+    # The operator accepted the terms on the source box when starting replication.
+    echo -e "${GREEN}#${RESET} Installing as a replica of ${replica_base%%/api/*} (unattended).\\n"
+    accepted_terms='true'
+  fi
   ensure_docker_installed
   check_docker_compose
   setup_nvidia_container_toolkit
@@ -828,6 +927,10 @@ main() {
   create_nomad_directory
   download_helper_scripts
   download_management_compose_file "$preflight_compose_file"
+  if [[ -n "$replica_base" ]]; then
+    load_replica_images
+    write_replica_import_marker
+  fi
   start_management_containers
   verify_gpu_setup
   success_message

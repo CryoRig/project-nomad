@@ -95,6 +95,9 @@ When selecting content in the Easy Setup wizard or Content Explorer, collections
 
 This helps you balance content coverage against storage usage.
 
+### Can I set up another NOMAD from this one without internet?
+Yes. With **[Replicate](/settings/replicate)**, you plug a blank computer into your NOMAD with an Ethernet cable and network-boot it. It installs Ubuntu and NOMAD and copies your content over, all offline, and you can set up several boxes at once through a switch. You need internet once beforehand to download the replication kit. See the **[Replicate guide](/docs/replicate)**.
+
 ---
 
 ## AI Questions

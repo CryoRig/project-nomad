@@ -3,6 +3,7 @@
 ## Version 1.37.0 - December 29, 2026
 
 ### Features
+- **Replicate**: set up new NOMAD boxes from this one over an Ethernet cable, with no internet. New boxes network-boot, install Ubuntu and NOMAD, and receive your apps and offline content. Several boxes can be set up at once. See [Replicate](/docs/replicate).
 
 ### Bug Fixes
 

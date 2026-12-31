@@ -42,6 +42,7 @@ services:
       - /opt/project-nomad/storage:/app/storage
       - /var/run/docker.sock:/var/run/docker.sock # Allows the admin service to communicate with the Host's Docker daemon
       - nomad-update-shared:/app/update-shared # Shared volume for update communication
+      - nomad-replication-shared:/app/replication-shared # Shared volume with the provisioner (Replicate)
     environment:
       - NODE_ENV=production
       # NOMAD_STORAGE_PATH should equal the host path of the /app/storage volume above. The admin
@@ -147,7 +148,28 @@ services:
       # If you relocated storage (see the admin service above), set this host path to match EXACTLY,
       # or the host disk-usage figures shown in the UI will point at the wrong location.
       - /opt/project-nomad/storage:/storage
+  provisioner:
+    # Provisioner sets up new NOMAD boxes from this one over a cable, with no internet (Settings > Replicate).
+    # It stays idle until you start it from that page. When active it runs a small DHCP/TFTP server on a
+    # spare Ethernet port only, and stays silent if it sees another DHCP server on that port, so it cannot
+    # disturb your regular network. Host networking and NET_ADMIN/NET_RAW are needed for DHCP and PXE.
+    image: ghcr.io/crosstalk-solutions/project-nomad-sidecar-provisioner:latest
+    pull_policy: always
+    container_name: nomad_provisioner
+    logging: *default-logging
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - /etc/os-release:/host/os-release:ro # Which Ubuntu release to hand out to new boxes
+      # If you relocated storage (see the admin service above), set this host path to match EXACTLY.
+      - /opt/project-nomad/storage:/storage
+      - nomad-replication-shared:/shared # Shared volume for communication with admin container
 
 volumes:
   nomad-update-shared:
+    driver: local
+  nomad-replication-shared:
     driver: local

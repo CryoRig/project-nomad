@@ -117,6 +117,13 @@ export const KV_STORE_SCHEMA = {
   // herbal REMEDY sections stay hidden until this flips true. Defaults off
   // (null → false); flipped on after a clinician content-pass, not user-toggled.
   'drugReference.remediesEnabled': 'boolean',
+  // Replicate (offline NOMAD-to-NOMAD provisioning): the ReplicationSettings as
+  // JSON. Holds the target's login password, so it stays out of SETTINGS_KEYS and
+  // is only read and written through /api/replication.
+  'replication.settings':       'string',
+  // Secret path segment the PXE-booted targets use to reach /api/replication/peer.
+  // Rotated whenever a replication session starts.
+  'replication.token':          'string',
 } as const
 
 type KVTagToType<T extends string> = T extends 'boolean' ? boolean : string
